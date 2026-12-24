@@ -1,0 +1,16 @@
+[package]
+name="nitroarch"
+version="0.1.2"
+edition="2021"
+
+[dependencies]
+x11-dl="2.21"
+libc="0.2"
+freetype-sys = "0.20.1"
+
+[profile.release]
+opt-level="z"
+lto=true
+strip=true
+panic="abort"
+codegen-units=1
