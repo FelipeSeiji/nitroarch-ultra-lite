@@ -36,9 +36,9 @@ Criação de ZIP, TAR, TAR.GZ e TGZ. Leitura conforme a libarchive instalada. ZI
 
 O destino de extração precisa ser novo. A criação recusa sobrescrever pacotes e gravar dentro da origem. A extração recusa caminhos absolutos, componentes .., links e tipos especiais. Não há limite de bytes descompactados. Verifique o espaço disponível. Cancelamentos e erros podem deixar uma pasta parcialmente extraída. Os arquivos extraídos são privados e não preservam permissões executáveis, proprietário ou datas originais. Esta versão não edita pacotes existentes, não oferece extração seletiva nem solicita senhas.
 
-## Compilação e testes
+## Compilação
 
-Com Rust estável, Cargo, pkg-config, libfreetype-dev e um vinculador com suporte a -z pack-relative-relocs (glibc 2.36 ou posterior), execute `./build.sh` e depois `./testar.sh`. O segundo comando usa uma pasta temporária, compara os resultados com a origem e verifica a recusa de sobrescrita e links.
+Com Rust estável, Cargo, pkg-config, libfreetype-dev e um vinculador com suporte a -z pack-relative-relocs (glibc 2.36 ou posterior), execute `./build.sh`.
 
 O executável distribuído foi gerado por `./compact.sh` com Rust nightly 1.103.0 (9431e4e32), componente rust-src e GNU strip com suporte a --strip-section-headers. Esse perfil recompila a biblioteca padrão para tamanho reduzido, desativa a formatação de depuração e aborta imediatamente em caso de pânico interno. Os erros esperados de leitura e escrita continuam sendo tratados. O perfil estável em build.sh produz um binário maior.
 
