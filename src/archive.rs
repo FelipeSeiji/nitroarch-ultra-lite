@@ -120,7 +120,7 @@ pub fn scan(path: &Path, action: Action) -> io::Result<Index> {
         let _reader = Stream(a, false);
         archive_read_support_format_all(a);
         archive_read_support_filter_all(a);
-        check(a, archive_read_open_fd(a, input.as_raw_fd(), 65536))?;
+        check(a, archive_read_open_fd(a, input.as_raw_fd(), 16384))?;
         if let Action::Extract(root) = action {
             DirBuilder::new().mode(0o700).create(root)?;
         }
