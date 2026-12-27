@@ -12,7 +12,7 @@ use std::{
     sync::atomic::Ordering,
 };
 use x11_dl::{keysym::*, xlib::*};
-const HELP:&str="NitroArch Ultra Lite\nnitroarch [pacote]\nnitroarch -l pacote\nnitroarch -t pacote\nnitroarch -x pacote pasta-nova\nnitroarch -c novo.zip item...  (.zip, .tar, .tar.gz)";
+const HELP:&str="NitroArch Ultra Lite\nnitroarch [pacote]\nnitroarch -l pacote\nnitroarch -t pacote\nnitroarch -x pacote pasta-nova\nnitroarch -c novo.zip item...  (.zip, .tar, .tar.gz)\nnitroarch add|delete ZIP itens...\nnitroarch extract pasta pacotes...\nnitroarch --edit";
 fn main() {
     unsafe {
         libc::setlocale(libc::LC_CTYPE, c"".as_ptr());
@@ -24,6 +24,15 @@ fn main() {
 }
 fn run() -> io::Result<()> {
     let args: Vec<PathBuf> = env::args_os().skip(1).map(PathBuf::from).collect();
+    if args.is_empty()
+        && env::args_os().next().is_some_and(|v| {
+            Path::new(&v)
+                .file_name()
+                .is_some_and(|s| s == "nitroarch-plus")
+        })
+    {
+        return edit::choose();
+    }
     let opt = args.first().and_then(|s| s.to_str()).unwrap_or("");
     let index = match (opt, args.len()) {
         ("--help" | "-h", _) => {
@@ -34,6 +43,8 @@ fn run() -> io::Result<()> {
             println!("NitroArch Ultra Lite 0.1.2");
             return Ok(());
         }
+        ("add" | "delete" | "extract", 3..) => return edit::run(opt, &args[1], &args[2..]),
+        ("--edit", 1) => return edit::choose(),
         ("-l", 2) => {
             scan(&args[1], Action::Print)?;
             return Ok(());
@@ -223,8 +234,19 @@ enum Task {
     Test(PathBuf),
 }
 fn dialog(args: &[&str]) -> io::Result<Vec<PathBuf>> {
-    let mut child = Command::new("kdialog")
-        .args(["--title", "NitroArch Ultra Lite"])
+    let picker = env::current_exe()?.with_file_name("nitro-dialog");
+    let local = matches!(
+        args.first(),
+        Some(&"--getopenfilename" | &"--getexistingdirectory")
+    ) && picker.is_file();
+    let mut cmd = if local {
+        Command::new(picker)
+    } else {
+        let mut cmd = Command::new("kdialog");
+        cmd.args(["--title", "NitroArch Ultra Lite"]);
+        cmd
+    };
+    let mut child = cmd
         .args(args)
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -459,19 +481,21 @@ unsafe fn gui(start: Option<PathBuf>) -> io::Result<()> {
         match k {
             XK_q | XK_Escape => break,
             XK_F6 => {
-                let result = std::env::current_exe().ok().and_then(|exe| {
-                    std::process::Command::new(exe.with_file_name("nitroarch-plus"))
-                        .status()
-                        .ok()
-                });
-                if result.is_some_and(|s| s.success()) {
-                    if let Some(p) = state.path.clone() {
-                        next = Some(Task::Open(p));
+                CANCEL.store(false, Ordering::Relaxed);
+                match edit::choose() {
+                    Ok(()) => {
+                        state.failed = false;
+                        state.msg = "Operação concluída".into();
+                        if let Some(p) = state.path.clone() {
+                            next = Some(Task::Open(p));
+                        }
                     }
-                } else {
-                    state.msg = "Verifique a instalação de nitroarch-plus".into();
-                    dirty = true;
+                    Err(e) => {
+                        state.failed = true;
+                        state.msg = e.to_string();
+                    }
                 }
+                dirty = true;
             }
             XK_o => next = Some(Task::Choose),
             XK_n | XK_p => next = Some(Task::Create(k == XK_p)),
@@ -553,4 +577,216 @@ unsafe fn release_idle() {
         0
     }
     libc::dl_iterate_phdr(Some(drop_code), std::ptr::null_mut());
+}
+
+// Local ZIP operations. Modify a private copy, validate and only then replace.
+mod edit {
+    use super::*;
+    use std::{
+        ffi::{c_char, c_void, CString},
+        fs,
+        os::unix::{ffi::OsStrExt, fs::DirBuilderExt},
+    };
+    type Ptr = *mut c_void;
+    struct Library(Ptr);
+    impl Drop for Library {
+        fn drop(&mut self) {
+            unsafe {
+                libc::dlclose(self.0);
+            }
+        }
+    }
+    impl Library {
+        unsafe fn get(&self, name: &std::ffi::CStr) -> io::Result<Ptr> {
+            let p = libc::dlsym(self.0, name.as_ptr());
+            if p.is_null() {
+                Err(io::Error::other("Símbolo libzip ausente"))
+            } else {
+                Ok(p)
+            }
+        }
+    }
+    struct Staging(PathBuf);
+    impl Drop for Staging {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(self.0.join("draft.zip"));
+            let _ = fs::remove_dir(&self.0);
+        }
+    }
+    struct Archive(Ptr, unsafe extern "C" fn(Ptr));
+    impl Drop for Archive {
+        fn drop(&mut self) {
+            unsafe { (self.1)(self.0) }
+        }
+    }
+    fn update(path: &Path, items: &[PathBuf], delete: bool) -> io::Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        let before = path.symlink_metadata()?;
+        if !before.is_file()
+            || !path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("zip"))
+        {
+            return Err(io::Error::other("Escolha um ZIP regular"));
+        }
+        let parent = path.parent().unwrap_or(Path::new("."));
+        let dir = parent.join(format!(
+            ".nitroarch-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&dir)?;
+        let staging = Staging(dir);
+        let draft = staging.0.join("draft.zip");
+        fs::copy(path, &draft)?;
+        let cname = CString::new(draft.as_os_str().as_bytes())?;
+        unsafe {
+            let raw = libc::dlopen(c"libzip.so.5".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
+            if raw.is_null() {
+                return Err(io::Error::other("Biblioteca libzip.so.5 indisponível"));
+            }
+            let lib = Library(raw);
+            let zip_open: unsafe extern "C" fn(
+                name: *const c_char,
+                flags: i32,
+                err: *mut i32,
+            ) -> Ptr = std::mem::transmute(lib.get(c"zip_open")?);
+            let zip_close: unsafe extern "C" fn(z: Ptr) -> i32 =
+                std::mem::transmute(lib.get(c"zip_close")?);
+            let zip_discard: unsafe extern "C" fn(z: Ptr) =
+                std::mem::transmute(lib.get(c"zip_discard")?);
+            let zip_name_locate: unsafe extern "C" fn(
+                z: Ptr,
+                name: *const c_char,
+                flags: u32,
+            ) -> i64 = std::mem::transmute(lib.get(c"zip_name_locate")?);
+            let zip_delete: unsafe extern "C" fn(z: Ptr, index: u64) -> i32 =
+                std::mem::transmute(lib.get(c"zip_delete")?);
+            let zip_set_archive_flag: unsafe extern "C" fn(z: Ptr, flag: u32, value: i32) -> i32 =
+                std::mem::transmute(lib.get(c"zip_set_archive_flag")?);
+            let zip_source_file: unsafe extern "C" fn(
+                z: Ptr,
+                path: *const c_char,
+                start: u64,
+                len: i64,
+            ) -> Ptr = std::mem::transmute(lib.get(c"zip_source_file")?);
+            let zip_source_free: unsafe extern "C" fn(src: Ptr) =
+                std::mem::transmute(lib.get(c"zip_source_free")?);
+            let zip_file_add: unsafe extern "C" fn(
+                z: Ptr,
+                name: *const c_char,
+                src: Ptr,
+                flags: u32,
+            ) -> i64 = std::mem::transmute(lib.get(c"zip_file_add")?);
+            let z = zip_open(cname.as_ptr(), 0, std::ptr::null_mut());
+            if z.is_null() {
+                return Err(io::Error::other("ZIP inválido"));
+            }
+            let guard = Archive(z, zip_discard);
+            if zip_set_archive_flag(z, 16, 1) < 0 {
+                return Err(io::Error::other("libzip incompatível"));
+            }
+            for item in items {
+                let full = CString::new(item.as_os_str().as_bytes())?;
+                if delete {
+                    let index = zip_name_locate(z, full.as_ptr(), 0);
+                    if index < 0 || zip_delete(z, index as u64) < 0 {
+                        return Err(io::Error::other("Entrada inexistente ou inválida"));
+                    }
+                } else {
+                    if !item.is_file() {
+                        return Err(io::Error::other("Selecione um arquivo"));
+                    }
+                    let name = CString::new(item.file_name().unwrap().as_bytes())?;
+                    let src = zip_source_file(z, full.as_ptr(), 0, 0);
+                    if src.is_null() {
+                        return Err(io::Error::other("Erro de leitura"));
+                    }
+                    if zip_file_add(z, name.as_ptr(), src, 8192) < 0 {
+                        zip_source_free(src);
+                        return Err(io::Error::other("Falha ao incluir entrada"));
+                    }
+                }
+            }
+            if zip_close(z) != 0 {
+                return Err(io::Error::other("Falha ao finalizar ZIP"));
+            }
+            std::mem::forget(guard);
+        }
+        scan(&draft, Action::Test)?;
+        let after = path.symlink_metadata()?;
+        if before.ino() != after.ino()
+            || before.dev() != after.dev()
+            || before.len() != after.len()
+            || before.modified()? != after.modified()?
+        {
+            return Err(io::Error::other("O ZIP original mudou durante a edição"));
+        }
+        fs::set_permissions(&draft, before.permissions())?;
+        fs::File::open(&draft)?.sync_all()?;
+        fs::rename(&draft, path)
+    }
+    pub fn run(op: &str, target: &Path, items: &[PathBuf]) -> io::Result<()> {
+        if items.is_empty() {
+            return Err(io::Error::other("Seleção vazia"));
+        }
+        if op == "extract" {
+            fs::create_dir_all(target)?;
+            for p in items {
+                let mut name = p
+                    .file_name()
+                    .ok_or_else(|| io::Error::other("Nome inválido"))?
+                    .to_owned();
+                name.push(".extraido");
+                scan(p, Action::Extract(&target.join(name)))?;
+            }
+            Ok(())
+        } else {
+            update(target, items, op == "delete")
+        }
+    }
+    pub fn choose() -> io::Result<()> {
+        let choice = dialog(&[
+            "--menu",
+            "Operação",
+            "extract",
+            "Extrair vários pacotes",
+            "add",
+            "Adicionar ao ZIP",
+            "delete",
+            "Excluir do ZIP",
+        ])?;
+        let op = choice[0].to_string_lossy();
+        if op == "extract" {
+            let paths = dialog(&["--getopenfilename", ".", "*", "--multiple", "--separate"])?;
+            let folder = dialog(&["--getexistingdirectory"])?;
+            return run(&op, &folder[0], &paths);
+        }
+        let target = dialog(&["--getopenfilename", ".", "*.zip *.ZIP"])?.remove(0);
+        let items = if op == "add" {
+            dialog(&["--getopenfilename", ".", "*", "--multiple", "--separate"])?
+        } else {
+            dialog(&["--inputbox", "Caminho exato da entrada a excluir"])?
+        };
+        let names = items
+            .iter()
+            .map(|p| p.to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let status = Command::new("kdialog")
+            .arg("--yesno")
+            .arg(format!(
+                "Confirmar alteração em {}?\n{}",
+                target.display(),
+                names
+            ))
+            .status()?;
+        if !status.success() {
+            return Err(io::Error::other("Operação cancelada"));
+        }
+        run(&op, &target, &items)
+    }
 }
