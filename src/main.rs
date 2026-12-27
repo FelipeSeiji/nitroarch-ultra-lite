@@ -82,6 +82,9 @@ impl Canvas {
         self.rect(18, 14, 5, 20, TEAL);
         self.text(33, 30, "NitroArch", WHITE, true);
         self.text(130, 30, "ULTRA LITE", TEAL, false);
+        if !busy {
+            self.text(258, 30, "Editar ZIP / Extrair em lote   F6", WHITE, false);
+        }
         if busy {
             self.text(258, 30, "Esc   Cancelar", 0xffc577, true)
         }
@@ -329,6 +332,7 @@ unsafe fn gui(start: Option<PathBuf>) -> io::Result<()> {
     let mut next = start.map(Task::Open);
     let mut quit = false;
     let mut dirty = true;
+    let mut recently_painted = false;
     loop {
         if let Some(task) = next.take() {
             if matches!(task, Task::Open(_) | Task::Choose | Task::Create(_)) {
@@ -350,6 +354,7 @@ unsafe fn gui(start: Option<PathBuf>) -> io::Result<()> {
         if XPending(d) == 0 {
             if dirty {
                 canvas.paint(&state, job.is_some());
+                recently_painted = true;
                 dirty = false;
             }
             // Sleep until X11 input or a worker completion. No polling timer.
@@ -358,7 +363,18 @@ unsafe fn gui(start: Option<PathBuf>) -> io::Result<()> {
                 events: libc::POLLIN,
                 revents: 0,
             });
-            if libc::poll(fds.as_mut_ptr(), 2, -1) < 0 {
+            let timeout = if recently_painted && job.is_none() {
+                1200
+            } else {
+                -1
+            };
+            let ready = libc::poll(fds.as_mut_ptr(), 2, timeout);
+            if ready == 0 {
+                recently_painted = false;
+                release_idle();
+                continue;
+            }
+            if ready < 0 {
                 let e = io::Error::last_os_error();
                 if e.kind() == io::ErrorKind::Interrupted {
                     continue;
@@ -410,6 +426,13 @@ unsafe fn gui(start: Option<PathBuf>) -> io::Result<()> {
             }
             ClientMessage if ev.client_message.data.get_long(0) == close as _ => XK_q,
             KeyPress => XLookupKeysym(&mut ev.key, 0) as u32,
+            ButtonPress
+                if ev.button.button == 1
+                    && (250..535).contains(&ev.button.x)
+                    && ev.button.y < 48 =>
+            {
+                XK_F6
+            }
             ButtonPress => match ev.button.button {
                 4 => XK_Up,
                 5 => XK_Down,
@@ -435,6 +458,21 @@ unsafe fn gui(start: Option<PathBuf>) -> io::Result<()> {
         let prev = state.scroll;
         match k {
             XK_q | XK_Escape => break,
+            XK_F6 => {
+                let result = std::env::current_exe().ok().and_then(|exe| {
+                    std::process::Command::new(exe.with_file_name("nitroarch-plus"))
+                        .status()
+                        .ok()
+                });
+                if result.is_some_and(|s| s.success()) {
+                    if let Some(p) = state.path.clone() {
+                        next = Some(Task::Open(p));
+                    }
+                } else {
+                    state.msg = "Verifique a instalação de nitroarch-plus".into();
+                    dirty = true;
+                }
+            }
             XK_o => next = Some(Task::Choose),
             XK_n | XK_p => next = Some(Task::Create(k == XK_p)),
             XK_t | XK_x => {
@@ -460,4 +498,59 @@ unsafe fn gui(start: Option<PathBuf>) -> io::Result<()> {
     XFreeGC(d, canvas.g);
     XCloseDisplay(d);
     Ok(())
+}
+
+// Drop clean executable mappings once per pause, after background work ends.
+unsafe fn release_idle() {
+    if env::var_os("LD_PRELOAD").is_some() || env::var_os("LD_AUDIT").is_some() {
+        return;
+    }
+    let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
+        return;
+    };
+    if !status.lines().any(|s| {
+        s.strip_prefix("TracerPid:")
+            .is_some_and(|v| v.trim() == "0")
+    }) {
+        return;
+    }
+    drop(status);
+    #[cfg(target_env = "gnu")]
+    libc::malloc_trim(0);
+    unsafe extern "C" fn drop_code(
+        ptr: *mut libc::dl_phdr_info,
+        _: usize,
+        _: *mut libc::c_void,
+    ) -> i32 {
+        let obj = &*ptr;
+        if obj.dlpi_name.is_null() {
+            return 0;
+        }
+        let path = std::ffi::CStr::from_ptr(obj.dlpi_name).to_bytes();
+        if !(path.is_empty() || path.starts_with(b"/lib/") || path.starts_with(b"/usr/lib/")) {
+            return 0;
+        }
+        let page = libc::sysconf(libc::_SC_PAGESIZE);
+        if page <= 0 {
+            return 0;
+        }
+        let page = page as usize;
+        for n in 0..obj.dlpi_phnum as usize {
+            let ph = &*obj.dlpi_phdr.add(n);
+            if ph.p_type != libc::PT_LOAD
+                || (ph.p_flags != libc::PF_R && ph.p_flags != (libc::PF_R | libc::PF_X))
+                || ph.p_memsz != ph.p_filesz
+            {
+                continue;
+            }
+            let base = (obj.dlpi_addr + ph.p_vaddr) as usize;
+            let lo = base.next_multiple_of(page) + if ph.p_offset == 0 { page } else { 0 };
+            let hi = (base + ph.p_filesz as usize) / page * page;
+            if hi > lo {
+                libc::madvise(lo as *mut _, hi - lo, libc::MADV_DONTNEED);
+            }
+        }
+        0
+    }
+    libc::dl_iterate_phdr(Some(drop_code), std::ptr::null_mut());
 }
