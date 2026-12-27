@@ -1,24 +1,17 @@
 # NitroArch Ultra Lite 0.1.2
 
-## Janela principal
+## Edição de ZIP e seleção local
 
-F6 abre o diálogo de edição de ZIP e extração em lote. Também é possível clicar no texto no cabeçalho. Instale nitroarch-plus ao lado do binário. O diálogo usa processos temporários, cujo consumo deve ser incluído ao medir a operação.
+Após recompilar a branch principal, F6 abre as operações de ZIP e extração em lote. Use a libzip.so.5 do sistema para editar ZIPs locais. O programa prepara uma cópia, testa o resultado e substitui o original. A linha de comando aceita `nitroarch add pacote.zip arquivo`, `nitroarch delete pacote.zip entrada` e `nitroarch extract pasta a.zip b.tar.gz`.
 
-Estas alterações estão no código-fonte da branch principal. Para usá-las, recompile o projeto. Pacotes anteriores podem não incluir esses atalhos.
-
-
-## Script auxiliar
-
-Requer Python 3, KDialog, `7z` e o NitroArch em `~/.local/bin`. Execute sem argumentos para escolher a operação. Para editar uma cópia de trabalho e substituir o ZIP só após verificação, use `nitroarch-plus add pacote.zip arquivo` ou `nitroarch-plus delete pacote.zip entrada`. A extração em lote cria um diretório novo por pacote com `nitroarch-plus extract destino a.zip b.tar.gz`. Use ZIPs locais de confiança sem senha.
-
-Depois de instalar o programa principal, execute na raiz do repositório:
+Para instalar o seletor X11 usado também pelo NitroView e NitroPDF, compile com os cabeçalhos da libX11:
 
 ```sh
-install -Dm755 nitroarch-plus "$HOME/.local/bin/nitroarch-plus"
+cc -Os dialog.c -o nitro-dialog -lX11
+install -Dm755 nitro-dialog "$HOME/.local/bin/nitro-dialog"
 ```
 
-
-Gerenciador de pacotes compactados para Linux x86-64. Interface em Rust com X11/XWayland, FreeType e XRender, leitura e criação com libarchive. Implementação independente inspirada no Xarchiver. A janela não usa GTK ou Qt. O seletor KDialog é iniciado sob demanda e usa Qt.
+Use as setas para navegar, Enter para abrir, Espaço para marcar vários arquivos, Alt+Seta para cima para voltar à pasta superior e Esc para cancelar. Mantenha o KDialog para confirmação, nomes de saída e menus. O seletor trabalha com arquivos locais.
 
 ## Instalação
 
