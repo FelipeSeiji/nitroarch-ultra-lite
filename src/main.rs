@@ -237,7 +237,7 @@ fn dialog(args: &[&str]) -> io::Result<Vec<PathBuf>> {
     let picker = env::current_exe()?.with_file_name("nitro-dialog");
     let local = matches!(
         args.first(),
-        Some(&"--getopenfilename" | &"--getexistingdirectory")
+        Some(&"--getopenfilename" | &"--getexistingdirectory" | &"--getsavefilename")
     ) && picker.is_file();
     let mut cmd = if local {
         Command::new(picker)
