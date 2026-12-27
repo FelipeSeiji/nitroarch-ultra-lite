@@ -1,6 +1,13 @@
 # NitroArch Ultra Lite 0.1.2
 
-## Complemento opcional
+## Janela principal
+
+F6 abre o diálogo de edição de ZIP e extração em lote. Também é possível clicar no texto no cabeçalho. Instale nitroarch-plus ao lado do binário. O diálogo usa processos temporários, cujo consumo deve ser incluído ao medir a operação.
+
+Estas alterações estão no código-fonte da branch principal. Para usá-las, recompile o projeto. Pacotes anteriores podem não incluir esses atalhos.
+
+
+## Script auxiliar
 
 Requer Python 3, KDialog, `7z` e o NitroArch em `~/.local/bin`. Execute sem argumentos para escolher a operação. Para editar uma cópia de trabalho e substituir o ZIP só após verificação, use `nitroarch-plus add pacote.zip arquivo` ou `nitroarch-plus delete pacote.zip entrada`. A extração em lote cria um diretório novo por pacote com `nitroarch-plus extract destino a.zip b.tar.gz`. Use ZIPs locais de confiança sem senha.
 
