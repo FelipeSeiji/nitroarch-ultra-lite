@@ -89,14 +89,15 @@ impl Fonts {
             dst: XRenderCreatePicture(d, w, fmt, 0, null()),
             set: XRenderCreateGlyphSet(d, mask),
             colors: Default::default(),
-            loaded: vec![Cell::new(0); (*face).num_glyphs as usize],
+            // Two bits per glyph, one per weight.
+            loaded: vec![Cell::new(0); ((*face).num_glyphs as usize).div_ceil(4)],
         })
     }
     unsafe fn glyph(&self, ch: char, bold: bool) -> Option<u32> {
         let idx = FT_Get_Char_Index(self.face, ch as Id);
-        let flags = self.loaded.get(idx as usize)?;
-        let bit = 1 << bold as u8;
         let id = idx * 2 + bold as u32;
+        let flags = self.loaded.get(id as usize / 8)?;
+        let bit = 1 << (id % 8);
         if flags.get() & bit == 0 {
             if FT_Load_Glyph(self.face, idx, FT_LOAD_DEFAULT) != 0 {
                 return None;
@@ -115,7 +116,8 @@ impl Fonts {
                 return None;
             }
             let stride = (width + 3) & !3;
-            let mut pixels = [0u8; 4096];
+            let mut storage = [0u8; 4096];
+            let pixels = &mut storage[..stride * height];
             if width > 0 {
                 for y in 0..height {
                     std::ptr::copy_nonoverlapping(

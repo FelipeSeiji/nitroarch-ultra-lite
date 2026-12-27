@@ -168,11 +168,12 @@ impl Canvas {
             .scroll
             .checked_sub(1)
             .and_then(|i| state.index.rows.get(i))
-            .map_or(0, |r| r.0 as usize);
+            .map_or(0, |r| *r as usize);
         for (i, (end, n)) in state
             .index
             .rows
             .iter()
+            .zip(&state.index.sizes)
             .skip(state.scroll)
             .take(self.visible())
             .enumerate()

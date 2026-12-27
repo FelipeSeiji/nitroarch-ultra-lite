@@ -94,7 +94,9 @@ pub enum Action<'a> {
 #[derive(Default)]
 pub struct Index {
     // UTF-8 names share one allocation. Record the byte end and size.
-    pub rows: Vec<(u32, i64)>,
+    // Separate arrays avoid four alignment bytes per preview entry.
+    pub rows: Vec<u32>,
+    pub sizes: Vec<i64>,
     pub names: String,
     pub count: usize,
     pub bytes: u64,
@@ -148,10 +150,8 @@ pub fn scan(path: &Path, action: Action) -> io::Result<Index> {
                         if label.len() <= budget {
                             budget -= label.len();
                             result.names.push_str(&label);
-                            result.rows.push((
-                                result.names.len() as u32,
-                                if kind == DIR { -1 } else { size },
-                            ));
+                            result.rows.push(result.names.len() as u32);
+                            result.sizes.push(if kind == DIR { -1 } else { size });
                         } else {
                             budget = 0
                         }
@@ -234,6 +234,11 @@ pub fn scan(path: &Path, action: Action) -> io::Result<Index> {
     }
     if let Some(mut out) = listing {
         out.flush()?;
+    }
+    if result.rows.len() >= 1024 {
+        result.names.shrink_to_fit();
+        result.rows.shrink_to_fit();
+        result.sizes.shrink_to_fit();
     }
     Ok(result)
 }
