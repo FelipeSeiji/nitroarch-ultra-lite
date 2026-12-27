@@ -40,7 +40,7 @@ fn run() -> io::Result<()> {
             return Ok(());
         }
         ("--version", _) => {
-            println!("NitroArch Ultra Lite 0.1.2");
+            println!("NitroArch Ultra Lite 0.1.3");
             return Ok(());
         }
         ("add" | "delete" | "extract", 3..) => return edit::run(opt, &args[1], &args[2..]),

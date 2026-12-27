@@ -1,4 +1,4 @@
-# NitroArch Ultra Lite 0.1.2
+# NitroArch Ultra Lite 0.1.3
 
 ## Edição de ZIP e seleção local
 
