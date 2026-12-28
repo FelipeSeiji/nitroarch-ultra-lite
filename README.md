@@ -1,4 +1,8 @@
-# NitroArch Ultra Lite 0.1.3
+# NitroArch Ultra Lite 0.1.4
+
+## Renderização adaptativa em v0.1.4
+
+Durante a rolagem, a prévia preserva o cabeçalho e o rodapé. A janela ajusta o agrupamento de eventos e o prazo para liberar memória conforme a carga.
 
 ## Edição de ZIP e seleção local
 

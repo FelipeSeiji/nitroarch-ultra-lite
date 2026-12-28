@@ -40,7 +40,7 @@ fn run() -> io::Result<()> {
             return Ok(());
         }
         ("--version", _) => {
-            println!("NitroArch Ultra Lite 0.1.3");
+            println!("NitroArch Ultra Lite 0.1.4");
             return Ok(());
         }
         ("add" | "delete" | "extract", 3..) => return edit::run(opt, &args[1], &args[2..]),
@@ -85,84 +85,86 @@ impl Canvas {
     fn visible(&self) -> usize {
         ((self.height - 180) / 26).max(1) as usize
     }
-    fn paint(&self, state: &State, busy: bool) {
+    fn paint(&self, state: &State, busy: bool, rows_only: bool) {
         let width = self.width;
         // Draw only the visible rows. Keep work independent of total member count.
-        self.rect(0, 0, width, self.height, BG);
-        self.rect(0, 0, width, 48, 0x17252f);
-        self.rect(18, 14, 5, 20, TEAL);
-        self.text(33, 30, "NitroArch", WHITE, true);
-        self.text(130, 30, "ULTRA LITE", TEAL, false);
-        if !busy {
-            self.text(258, 30, "Editar ZIP / Extrair em lote   F6", WHITE, false);
-        }
-        if busy {
-            self.text(258, 30, "Esc   Cancelar", 0xffc577, true)
-        }
-        for (i, label) in [
-            "Abrir   O",
-            "Criar   N",
-            "De pasta   P",
-            "Extrair   X",
-            "Testar   T",
-        ]
-        .iter()
-        .enumerate()
-        {
-            let x = 16 + i as i32 * 136;
-            let off = busy || i >= 3 && state.path.is_none();
-            self.rect(
-                x,
-                60,
-                128,
-                35,
-                if off {
-                    0x1b2831
-                } else if i == 0 {
-                    TEAL
-                } else {
-                    0x253b49
-                },
-            );
+        if !rows_only {
+            self.rect(0, 0, width, self.height, BG);
+            self.rect(0, 0, width, 48, 0x17252f);
+            self.rect(18, 14, 5, 20, TEAL);
+            self.text(33, 30, "NitroArch", WHITE, true);
+            self.text(130, 30, "ULTRA LITE", TEAL, false);
+            if !busy {
+                self.text(258, 30, "Editar ZIP / Extrair em lote   F6", WHITE, false);
+            }
+            if busy {
+                self.text(258, 30, "Esc   Cancelar", 0xffc577, true)
+            }
+            for (i, label) in [
+                "Abrir   O",
+                "Criar   N",
+                "De pasta   P",
+                "Extrair   X",
+                "Testar   T",
+            ]
+            .iter()
+            .enumerate()
+            {
+                let x = 16 + i as i32 * 136;
+                let off = busy || i >= 3 && state.path.is_none();
+                self.rect(
+                    x,
+                    60,
+                    128,
+                    35,
+                    if off {
+                        0x1b2831
+                    } else if i == 0 {
+                        TEAL
+                    } else {
+                        0x253b49
+                    },
+                );
+                self.text(
+                    x + 12,
+                    83,
+                    label,
+                    if off {
+                        0x8295a0
+                    } else if i == 0 {
+                        BG
+                    } else {
+                        WHITE
+                    },
+                    true,
+                );
+            }
             self.text(
-                x + 12,
-                83,
-                label,
-                if off {
-                    0x8295a0
-                } else if i == 0 {
-                    BG
-                } else {
-                    WHITE
-                },
+                18,
+                121,
+                &state
+                    .path
+                    .as_deref()
+                    .and_then(Path::file_name)
+                    .unwrap_or_default()
+                    .to_string_lossy(),
+                TEAL,
                 true,
             );
-        }
-        self.text(
-            18,
-            121,
-            &state
-                .path
-                .as_deref()
-                .and_then(Path::file_name)
-                .unwrap_or_default()
-                .to_string_lossy(),
-            TEAL,
-            true,
-        );
-        self.rect(width - 151, 100, 151, 28, BG);
-        self.text(width - 135, 121, "TAMANHO", MUTED, false);
-        if state.path.is_none() && !busy && self.height > 320 {
-            self.text(32, 183, "Abra um pacote ou crie um novo", WHITE, true);
-            self.text(
-                32,
-                218,
-                "N   Selecione arquivos para compactar",
-                MUTED,
-                false,
-            );
-            self.text(32, 245, "P   Compacte uma pasta inteira", MUTED, false);
-            self.text(32, 289, "ZIP    /    TAR    /    TAR.GZ", TEAL, true);
+            self.rect(width - 151, 100, 151, 28, BG);
+            self.text(width - 135, 121, "TAMANHO", MUTED, false);
+            if state.path.is_none() && !busy && self.height > 320 {
+                self.text(32, 183, "Abra um pacote ou crie um novo", WHITE, true);
+                self.text(
+                    32,
+                    218,
+                    "N   Selecione arquivos para compactar",
+                    MUTED,
+                    false,
+                );
+                self.text(32, 245, "P   Compacte uma pasta inteira", MUTED, false);
+                self.text(32, 289, "ZIP    /    TAR    /    TAR.GZ", TEAL, true);
+            }
         }
         let mut start = state
             .scroll
@@ -197,14 +199,16 @@ impl Canvas {
                 false,
             );
         }
-        self.rect(0, self.height - 40, width, 40, 0x1d303a);
-        self.text(
-            16,
-            self.height - 15,
-            &state.msg,
-            if state.failed { 0xffad89 } else { TEAL },
-            true,
-        );
+        if !rows_only {
+            self.rect(0, self.height - 40, width, 40, 0x1d303a);
+            self.text(
+                16,
+                self.height - 15,
+                &state.msg,
+                if state.failed { 0xffad89 } else { TEAL },
+                true,
+            );
+        }
         unsafe {
             XFlush(self.d);
         }
@@ -355,6 +359,9 @@ unsafe fn gui(start: Option<PathBuf>) -> io::Result<()> {
     let mut next = start.map(Task::Open);
     let mut quit = false;
     let mut dirty = true;
+    let mut scrolled = false;
+    let mut pressure = 0;
+    let mut queued = 0;
     let mut recently_painted = false;
     loop {
         if let Some(task) = next.take() {
@@ -374,11 +381,20 @@ unsafe fn gui(start: Option<PathBuf>) -> io::Result<()> {
                 r
             }));
         }
-        if XPending(d) == 0 {
-            if dirty {
-                canvas.paint(&state, job.is_some());
+        queued += 1;
+        let empty = XPending(d) == 0;
+        if empty || queued >= if pressure != 0 { 384 } else { 128 } {
+            queued = 0;
+            if dirty || scrolled {
+                pressure = adaptive::pressure();
+                // Scrolling changes all visible rows, but not the title or toolbar.
+                canvas.paint(&state, job.is_some(), !dirty && canvas.height >= 200);
+                scrolled = false;
                 recently_painted = true;
                 dirty = false;
+            }
+            if !empty {
+                continue;
             }
             // Sleep until X11 input or a worker completion. No polling timer.
             let mut fds = [XConnectionNumber(d), rx.as_raw_fd()].map(|fd| libc::pollfd {
@@ -387,7 +403,13 @@ unsafe fn gui(start: Option<PathBuf>) -> io::Result<()> {
                 revents: 0,
             });
             let timeout = if recently_painted && job.is_none() {
-                1200
+                if pressure & 1 != 0 {
+                    250
+                } else if pressure & 2 != 0 {
+                    2400
+                } else {
+                    1200
+                }
             } else {
                 -1
             };
@@ -518,7 +540,7 @@ unsafe fn gui(start: Option<PathBuf>) -> io::Result<()> {
             _ => continue,
         }
         state.scroll = state.scroll.min(max);
-        dirty |= prev != state.scroll;
+        scrolled |= prev != state.scroll;
     }
     XFreeGC(d, canvas.g);
     XCloseDisplay(d);
@@ -791,3 +813,5 @@ mod edit {
         run(&op, &target, &items)
     }
 }
+
+mod adaptive;
