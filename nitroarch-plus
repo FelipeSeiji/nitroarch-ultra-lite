@@ -1,58 +1,9 @@
-#!/usr/bin/python3
-"""Instale em ~/.local/bin com chmod +x. ZIP com 7z, extração pelo NitroArch."""
-from pathlib import Path
-import argparse, subprocess as sp, tempfile, shutil, os, sys
-
-core = Path.home()/'.local/bin/nitroarch'
-def update(mode, archive, items):
-    if archive.is_symlink() or archive.suffix.lower() != '.zip' or not archive.is_file():
-        raise ValueError('Selecione um ZIP local existente')
-    with tempfile.TemporaryDirectory(dir=archive.parent) as tmp:
-        draft = Path(tmp)/'edit.zip'
-        shutil.copy2(archive,draft)
-        if mode == 'add':
-            items = [str(Path(i).resolve(strict=True)) for i in items]
-        if any(i.startswith('@') for i in items): raise ValueError('Nome inválido')
-        sp.run(['7z','a' if mode=='add' else 'd','-spd','--',draft,*items],check=True,stdin=sp.DEVNULL)
-        sp.run(['7z','t','--',draft],check=True,stdin=sp.DEVNULL)
-        os.replace(draft,archive)
-
-def choose(*options):
-    result = sp.run(['kdialog','--title','NitroArch',*options],capture_output=True,text=True)
-    if result.returncode or not result.stdout.strip(): sys.exit(0)
-    return result.stdout.rstrip('\n')
-
-def gui():
-    mode = choose('--menu','Escolha a operação','extract','Extrair vários pacotes','add','Adicionar ou atualizar em ZIP','delete','Excluir entrada de ZIP')
-    home = str(Path.home())
-    if mode == 'extract':
-        paths = choose('--getopenfilename',home,'*','--multiple','--separate').splitlines()
-        target = choose('--getexistingdirectory',home)
-    else:
-        target = choose('--getopenfilename',home,'*.zip *.ZIP')
-        if mode == 'add':
-            paths = choose('--getopenfilename',home,'*','--multiple','--separate').splitlines()
-        else:
-            paths = [choose('--inputbox','Caminho exato da entrada a excluir')]
-        choose_args = ['kdialog','--yesno','Confirmar alteração em '+target+'?\n'+'\n'.join(paths)]
-        if sp.call(choose_args): sys.exit(0)
-    return [mode,target,*paths]
-
-if __name__ == '__main__':
-    ap = argparse.ArgumentParser(description='Editar ZIP ou extrair vários pacotes em pastas novas')
-    ap.add_argument('action',choices=['add','delete','extract'])
-    ap.add_argument('target',type=Path,help='ZIP ou pasta de destino')
-    ap.add_argument('files',nargs='+')
-    graphical = len(sys.argv)==1
-    if graphical:
-        def report(kind,error,trace):
-            sp.call(['kdialog','--error',str(error)])
-        sys.excepthook = report
-    a = ap.parse_args(gui() if graphical else None)
-    if a.action == 'extract':
-        a.target.mkdir(parents=True,exist_ok=True)
-        for name in a.files:
-            p = Path(name).absolute()
-            sp.run([core,'-x',p,a.target/(p.name+'.extraido')],check=True)
-    else: update(a.action,a.target,a.files)
-    if graphical: sp.call(['kdialog','--passivepopup','NitroArch • Operação concluída','3'])
+#!/bin/sh
+set -eu
+core="$(dirname "$0")/nitroarch"
+[ -x "$core" ] || core="$HOME/.local/bin/nitroarch"
+if [ "$#" -eq 0 ]; then exec "$core" --edit; fi
+case "$1" in
+  add|delete|extract) [ "$#" -ge 3 ] || exit 2; exec "$core" "$@" ;;
+  *) exit 2 ;;
+esac

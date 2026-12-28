@@ -1,0 +1,8 @@
+#!/bin/sh
+# Interface compartilhada por NitroArch, NitroPDF, NitroView e NitroShot.
+set -eu
+case "${1-}" in
+  --getopenfilename|--getexistingdirectory|--getsavefilename)
+    exec kdialog --title "Nitro • Arquivos" "$@" ;;
+  *) exit 2 ;;
+esac

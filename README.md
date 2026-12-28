@@ -1,5 +1,7 @@
 # NitroArch Ultra Lite 0.1.4
 
+As instruções de compilação abaixo valem para a branch principal. Os pacotes de versões anteriores podem conter auxiliares antigos.
+
 ## Renderização adaptativa em v0.1.4
 
 Durante a rolagem, a prévia preserva o cabeçalho e o rodapé. A janela ajusta o agrupamento de eventos e o prazo para liberar memória conforme a carga.
@@ -8,14 +10,7 @@ Durante a rolagem, a prévia preserva o cabeçalho e o rodapé. A janela ajusta 
 
 Após recompilar a branch principal, F6 abre as operações de ZIP e extração em lote. Use a libzip.so.5 do sistema para editar ZIPs locais. O programa prepara uma cópia, testa o resultado e substitui o original. A linha de comando aceita `nitroarch add pacote.zip arquivo`, `nitroarch delete pacote.zip entrada` e `nitroarch extract pasta a.zip b.tar.gz`.
 
-Para instalar o seletor X11 usado também pelo NitroView e NitroPDF, compile com os cabeçalhos da libX11:
-
-```sh
-cc -Os dialog.c -o nitro-dialog -lX11
-install -Dm755 nitro-dialog "$HOME/.local/bin/nitro-dialog"
-```
-
-Use as setas para navegar, Enter para abrir, Espaço para marcar vários arquivos, Alt+Seta para cima para voltar à pasta superior e Esc para cancelar. Mantenha o KDialog para confirmação, nomes de saída e menus. O seletor trabalha com arquivos locais.
+O instalador inclui `nitroarch-plus`, que encaminha as operações para o núcleo Rust, e `nitro-dialog`, que abre o KDialog sob demanda para NitroArch, NitroPDF, NitroShot e NitroView. Instale o pacote kdialog para os diálogos gráficos. A seleção múltipla segue os atalhos do KDE.
 
 ## Instalação
 

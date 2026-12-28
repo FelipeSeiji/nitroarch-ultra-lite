@@ -14,3 +14,4 @@ Categories=Utility;Archiving;
 MimeType=application/zip;application/x-tar;application/gzip;application/x-7z-compressed;application/vnd.rar;
 Terminal=false
 ENTRY
+install -m755 nitroarch-plus nitro-dialog "$HOME/.local/bin/"
